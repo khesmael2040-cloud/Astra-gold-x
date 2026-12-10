@@ -15,7 +15,6 @@ class EvidenceItem:
     confidence: float = 0.5
     tags: Tuple[str, ...] = ()
     provenance: Mapping[str, Any] = field(default_factory=dict)
-
     def __post_init__(self):
         if not self.evidence_id or not self.source_id or not self.claim.strip():
             raise ValueError("Evidence requires id, source id, and claim.")
@@ -34,7 +33,6 @@ class APIERequest:
     required_capabilities: Tuple[str, ...] = ()
     constraints: Tuple[str, ...] = ()
     research_limit: int = 40
-
     def __post_init__(self):
         for name in ("project_id", "objective", "topic", "audience", "market"):
             if not getattr(self, name).strip():
@@ -55,7 +53,6 @@ class EngineFinding:
     confidence: float = 0.0
     provenance: Tuple[str, ...] = ()
     status: str = "complete"
-
     def __post_init__(self):
         if not 0.0 <= self.confidence <= 1.0:
             raise ValueError("Engine confidence must be between 0 and 1.")
@@ -66,17 +63,19 @@ class OutcomeObservation:
     variant_id: str
     sample_size: int
     comprehension_rate: float
-    recall_rate: float = 0.0
-    trust_rate: float = 0.0
+    recall_rate: Optional[float] = None
+    trust_rate: Optional[float] = None
     collected_at: str = ""
     source: str = ""
     is_baseline: bool = False
-
     def __post_init__(self):
         if self.sample_size < 1:
             raise ValueError("sample_size must be positive.")
-        for name in ("comprehension_rate", "recall_rate", "trust_rate"):
-            if not 0.0 <= getattr(self, name) <= 1.0:
+        if not 0.0 <= self.comprehension_rate <= 1.0:
+            raise ValueError("comprehension_rate must be between 0 and 1.")
+        for name in ("recall_rate", "trust_rate"):
+            value = getattr(self, name)
+            if value is not None and not 0.0 <= value <= 1.0:
                 raise ValueError(f"{name} must be between 0 and 1.")
 
 @dataclass(frozen=True)
@@ -102,7 +101,6 @@ class IdeaSeed:
     validated_strength: float
     tags: Tuple[str, ...] = ()
     provenance: Tuple[str, ...] = ()
-
     def __post_init__(self):
         if not 0.0 <= self.validated_strength <= 1.0:
             raise ValueError("validated_strength must be between 0 and 1.")

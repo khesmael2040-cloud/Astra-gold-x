@@ -27,8 +27,8 @@ class SQLiteLearningStore:
                 variant_id TEXT NOT NULL,
                 sample_size INTEGER NOT NULL,
                 comprehension_rate REAL NOT NULL,
-                recall_rate REAL NOT NULL,
-                trust_rate REAL NOT NULL,
+                recall_rate REAL,
+                trust_rate REAL,
                 collected_at TEXT NOT NULL,
                 source TEXT NOT NULL,
                 is_baseline INTEGER NOT NULL
@@ -74,8 +74,7 @@ class SQLiteLearningStore:
         key = hashlib.sha256(raw.encode("utf-8")).hexdigest()
         with self._connect() as db:
             db.execute(
-                """INSERT OR IGNORE INTO observations VALUES
-                (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                "INSERT OR IGNORE INTO observations VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
                 (key, item.campaign_id, item.variant_id, item.sample_size,
                  item.comprehension_rate, item.recall_rate, item.trust_rate,
                  item.collected_at, item.source, int(item.is_baseline)),
@@ -86,10 +85,8 @@ class SQLiteLearningStore:
             if campaign_id is None:
                 rows = db.execute("SELECT * FROM observations ORDER BY rowid").fetchall()
             else:
-                rows = db.execute(
-                    "SELECT * FROM observations WHERE campaign_id=? ORDER BY rowid",
-                    (campaign_id,),
-                ).fetchall()
+                rows = db.execute("SELECT * FROM observations WHERE campaign_id=? ORDER BY rowid",
+                                  (campaign_id,)).fetchall()
         return tuple(OutcomeObservation(
             campaign_id=r[1], variant_id=r[2], sample_size=r[3],
             comprehension_rate=r[4], recall_rate=r[5], trust_rate=r[6],
@@ -117,8 +114,7 @@ class SQLiteLearningStore:
                    observed_comprehension, baseline_comprehension, estimated_lift,
                    ci_low, ci_high, rationale, next_step
                    FROM decisions WHERE campaign_id=? AND variant_id=?
-                   ORDER BY id DESC LIMIT 1""",
-                (campaign_id, variant_id),
+                   ORDER BY id DESC LIMIT 1""", (campaign_id, variant_id)
             ).fetchone()
         if row is None:
             return None

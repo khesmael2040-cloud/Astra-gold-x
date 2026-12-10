@@ -1,8 +1,9 @@
 """On-demand APIE orchestrator; host wiring and autonomous scheduling are external."""
+from concurrent.futures import ThreadPoolExecutor
 from .ideas import IdeaGenerator
 from .models import APIEReport, APIERequest
 from .registry import EngineRegistry
-from .research import MarketIntelligenceService, ResearchProvider
+from .research import MarketIntelligenceService
 
 DEFAULT_CAPABILITIES = (
     "audience_analysis", "cognitive_analysis", "emotional_context",
@@ -12,15 +13,16 @@ DEFAULT_CAPABILITIES = (
 )
 
 class APIEOrchestrator:
-    """Coordinates existing specialist engines through capability adapters."""
-    def __init__(self, registry: EngineRegistry, research_providers=(), idea_generator=None):
+    """Coordinates relevant existing specialist engines through capability adapters."""
+    def __init__(self, registry: EngineRegistry, research_providers=(), idea_generator=None, max_workers=8):
         self.registry = registry
         self.research = MarketIntelligenceService(research_providers)
         self.idea_generator = idea_generator or IdeaGenerator()
+        self.max_workers = max(1, max_workers)
 
     def run(self, request: APIERequest, idea_seeds=()):
         required = request.required_capabilities or DEFAULT_CAPABILITIES
-        if not request.competitors:
+        if not request.competitors and not request.required_capabilities:
             required = tuple(x for x in required if x != "competitor_analysis")
         research = self.research.collect(request)
         selected = self.registry.select(required)
@@ -33,12 +35,20 @@ class APIEOrchestrator:
             "competitor_signals": research.competitor_signals,
             "constraints": request.constraints,
         }
-        for descriptor in selected:
-            provided.update(descriptor.capabilities.intersection(required))
+        def invoke(descriptor):
             try:
-                findings.append(self.registry.run(descriptor, payload))
+                return self.registry.run(descriptor, payload), None
             except Exception as exc:
-                limitations.append(f"Engine {descriptor.engine_id} failed: {type(exc).__name__}: {exc}")
+                return None, f"Engine {descriptor.engine_id} failed: {type(exc).__name__}: {exc}"
+        if selected:
+            with ThreadPoolExecutor(max_workers=min(self.max_workers, len(selected))) as pool:
+                for finding, error in pool.map(invoke, selected):
+                    if finding is not None:
+                        findings.append(finding)
+                    if error:
+                        limitations.append(error)
+            for descriptor in selected:
+                provided.update(descriptor.capabilities.intersection(required))
         missing = tuple(sorted(set(required) - provided))
         if missing:
             limitations.append("No registered adapter provides: " + ", ".join(missing))

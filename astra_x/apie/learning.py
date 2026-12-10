@@ -23,6 +23,13 @@ class LearningEngine:
         total = sum(x.sample_size for x in rows)
         return total, sum(getattr(x, metric) * x.sample_size for x in rows) / total
 
+    @staticmethod
+    def _optional_metric(rows: List[OutcomeObservation], metric: str):
+        valid = [x for x in rows if getattr(x, metric) is not None]
+        if not valid:
+            return None
+        return LearningEngine._aggregate(valid, metric)[1]
+
     def evaluate(self, observations: Iterable[OutcomeObservation]):
         groups: Dict[Tuple[str, str], List[OutcomeObservation]] = defaultdict(list)
         for row in observations:
@@ -42,11 +49,12 @@ class LearningEngine:
                 continue
             bn, baseline = self._aggregate(baseline_rows)
             lift, interval = mean - baseline, _wilson_interval(mean, n)
-            _, recall = self._aggregate(rows, "recall_rate")
-            _, baseline_recall = self._aggregate(baseline_rows, "recall_rate")
-            _, trust = self._aggregate(rows, "trust_rate")
-            _, baseline_trust = self._aggregate(baseline_rows, "trust_rate")
-            guardrails_ok = (
+            recall = self._optional_metric(rows, "recall_rate")
+            baseline_recall = self._optional_metric(baseline_rows, "recall_rate")
+            trust = self._optional_metric(rows, "trust_rate")
+            baseline_trust = self._optional_metric(baseline_rows, "trust_rate")
+            guardrails_available = all(x is not None for x in (recall, baseline_recall, trust, baseline_trust))
+            guardrails_ok = guardrails_available and (
                 recall >= baseline_recall - self.max_guardrail_drop
                 and trust >= baseline_trust - self.max_guardrail_drop
             )
@@ -54,6 +62,10 @@ class LearningEngine:
                 status = "HOLD_INSUFFICIENT_SAMPLE"
                 rationale = f"Need at least {self.min_sample_size} observations in both groups."
                 next_step = "Continue measurement; do not scale yet."
+            elif not guardrails_available:
+                status = "HOLD_MISSING_GUARDRAILS"
+                rationale = "Recall and trust data are required before a scale recommendation."
+                next_step = "Measure recall and trust for both baseline and variant."
             elif not guardrails_ok:
                 status = "HOLD_GUARDRAIL_REGRESSION"
                 rationale = "Comprehension cannot be optimized at the expense of a material recall or trust decline."

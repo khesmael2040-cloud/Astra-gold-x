@@ -14,7 +14,7 @@ _TRANSFORMS = (
 )
 
 def _tokens(value: str):
-    return set(re.findall(r"[a-z0-9\\u0600-\\u06ff]+", value.casefold()))
+    return set(re.findall(r"[a-z0-9\u0600-\u06ff]+", value.casefold()))
 
 class IdeaGenerator:
     def generate(self, seeds: Iterable[IdeaSeed], limit_per_seed: int = 4):

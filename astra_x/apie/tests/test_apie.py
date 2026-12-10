@@ -1,4 +1,5 @@
 import unittest
+from astra_x.apie.adapters import register_existing_adapters
 from astra_x.apie.ethics import EthicsGate, StrategyReview
 from astra_x.apie.ideas import IdeaGenerator
 from astra_x.apie.learning import LearningEngine
@@ -22,6 +23,16 @@ class APIETests(unittest.TestCase):
         self.assertEqual([x.engine_id for x in r.select(["audience_analysis"])], ["audience-v1"])
         with self.assertRaises(ValueError):
             r.register(EngineDescriptor("audience-v1", frozenset({"other"}), lambda p: {}))
+
+    def test_existing_ast ra_adapters_are_only_registered_when_supplied(self):
+        r = EngineRegistry()
+        registered = register_existing_adapters(r, {
+            "KVT-I": lambda p: {"observed_facts": ["Market evidence adapter"]},
+            "PIG-X": lambda p: {"risks": ["Integrity review"]},
+            "UNKNOWN": lambda p: {},
+        })
+        self.assertEqual(registered, ("KVT-I", "PIG-X"))
+        self.assertIn("market_analysis", r.discover()[0].capabilities)
 
     def test_research_and_missing_adapter_coverage(self):
         r = EngineRegistry()

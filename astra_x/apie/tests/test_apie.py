@@ -43,10 +43,17 @@ class APIETests(unittest.TestCase):
 
     def test_learning_marks_clear_comprehension_lift(self):
         engine = LearningEngine(min_sample_size=30, min_lift=.03)
-        rows = [OutcomeObservation("c1", "baseline", 1000, .55, is_baseline=True),
-                OutcomeObservation("c1", "variant", 1000, .75)]
+        rows = [OutcomeObservation("c1", "baseline", 1000, .55, recall_rate=.7, trust_rate=.8, is_baseline=True),
+                OutcomeObservation("c1", "variant", 1000, .75, recall_rate=.72, trust_rate=.81)]
         decisions = {x.variant_id: x for x in engine.evaluate(rows)}
         self.assertEqual(decisions["variant"].status, "SCALE_CANDIDATE")
+
+    def test_learning_holds_when_recall_or_trust_drops(self):
+        engine = LearningEngine(min_sample_size=30)
+        rows = [OutcomeObservation("c1", "baseline", 1000, .55, recall_rate=.8, trust_rate=.8, is_baseline=True),
+                OutcomeObservation("c1", "variant", 1000, .75, recall_rate=.6, trust_rate=.8)]
+        decisions = {x.variant_id: x for x in engine.evaluate(rows)}
+        self.assertEqual(decisions["variant"].status, "HOLD_GUARDRAIL_REGRESSION")
 
     def test_ideas_only_expand_validated_seeds(self):
         seeds = [IdeaSeed("good", "Why clarity matters", "Clarity improves comprehension", "understand a decision", .9, provenance=("study-1",)),

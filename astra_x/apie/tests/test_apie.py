@@ -24,7 +24,7 @@ class APIETests(unittest.TestCase):
         with self.assertRaises(ValueError):
             r.register(EngineDescriptor("audience-v1", frozenset({"other"}), lambda p: {}))
 
-    def test_existing_ast ra_adapters_are_only_registered_when_supplied(self):
+    def test_existing_astra_adapters_are_only_registered_when_supplied(self):
         r = EngineRegistry()
         registered = register_existing_adapters(r, {
             "KVT-I": lambda p: {"observed_facts": ["Market evidence adapter"]},

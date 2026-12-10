@@ -12,15 +12,16 @@ def _wilson_interval(rate: float, n: int, z: float = 1.96) -> Tuple[float, float
     return max(0.0, center - margin), min(1.0, center + margin)
 
 class LearningEngine:
-    def __init__(self, min_sample_size: int = 30, min_lift: float = 0.03):
-        if min_sample_size < 1 or min_lift < 0:
+    def __init__(self, min_sample_size: int = 30, min_lift: float = 0.03, max_guardrail_drop: float = 0.02):
+        if min_sample_size < 1 or min_lift < 0 or max_guardrail_drop < 0:
             raise ValueError("Invalid learning policy.")
         self.min_sample_size, self.min_lift = min_sample_size, min_lift
+        self.max_guardrail_drop = max_guardrail_drop
 
     @staticmethod
-    def _aggregate(rows: List[OutcomeObservation]):
+    def _aggregate(rows: List[OutcomeObservation], metric: str = "comprehension_rate"):
         total = sum(x.sample_size for x in rows)
-        return total, sum(x.comprehension_rate * x.sample_size for x in rows) / total
+        return total, sum(getattr(x, metric) * x.sample_size for x in rows) / total
 
     def evaluate(self, observations: Iterable[OutcomeObservation]):
         groups: Dict[Tuple[str, str], List[OutcomeObservation]] = defaultdict(list)
@@ -41,14 +42,26 @@ class LearningEngine:
                 continue
             bn, baseline = self._aggregate(baseline_rows)
             lift, interval = mean - baseline, _wilson_interval(mean, n)
+            _, recall = self._aggregate(rows, "recall_rate")
+            _, baseline_recall = self._aggregate(baseline_rows, "recall_rate")
+            _, trust = self._aggregate(rows, "trust_rate")
+            _, baseline_trust = self._aggregate(baseline_rows, "trust_rate")
+            guardrails_ok = (
+                recall >= baseline_recall - self.max_guardrail_drop
+                and trust >= baseline_trust - self.max_guardrail_drop
+            )
             if n < self.min_sample_size or bn < self.min_sample_size:
                 status = "HOLD_INSUFFICIENT_SAMPLE"
                 rationale = f"Need at least {self.min_sample_size} observations in both groups."
                 next_step = "Continue measurement; do not scale yet."
+            elif not guardrails_ok:
+                status = "HOLD_GUARDRAIL_REGRESSION"
+                rationale = "Comprehension cannot be optimized at the expense of a material recall or trust decline."
+                next_step = "Revise the variant and retest comprehension, recall, and trust together."
             elif lift >= self.min_lift and interval[0] > baseline:
                 status = "SCALE_CANDIDATE"
-                rationale = "Observed comprehension lift clears threshold and approximate lower bound exceeds baseline mean."
-                next_step = "Recommend staged, human-approved rollout; monitor recall and trust."
+                rationale = "Observed comprehension lift clears threshold and approximate lower bound exceeds baseline mean; recall and trust guardrails hold."
+                next_step = "Recommend staged, human-approved rollout; continue monitoring all three metrics."
             else:
                 status = "HOLD_OR_REVISE"
                 rationale = "Evidence does not yet support a reliable comprehension improvement."

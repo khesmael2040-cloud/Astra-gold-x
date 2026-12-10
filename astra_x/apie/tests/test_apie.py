@@ -1,11 +1,15 @@
+import tempfile
 import unittest
+from pathlib import Path
 from astra_x.apie.adapters import register_existing_adapters
+from astra_x.apie.adaptive import AdaptiveLearningService
 from astra_x.apie.ethics import EthicsGate, StrategyReview
 from astra_x.apie.ideas import IdeaGenerator
 from astra_x.apie.learning import LearningEngine
 from astra_x.apie.models import APIERequest, EvidenceItem, IdeaSeed, OutcomeObservation
 from astra_x.apie.registry import EngineDescriptor, EngineRegistry
 from astra_x.apie.runtime import APIEOrchestrator
+from astra_x.apie.store import SQLiteLearningStore
 
 class FakeProvider:
     provider_id = "fixture"
@@ -65,6 +69,23 @@ class APIETests(unittest.TestCase):
                 OutcomeObservation("c1", "variant", 1000, .75, recall_rate=.6, trust_rate=.8)]
         decisions = {x.variant_id: x for x in engine.evaluate(rows)}
         self.assertEqual(decisions["variant"].status, "HOLD_GUARDRAIL_REGRESSION")
+
+    def test_sqlite_learning_loop_persists_and_requires_approval(self):
+        with tempfile.TemporaryDirectory() as folder:
+            store = SQLiteLearningStore(str(Path(folder) / "apie.sqlite3"))
+            service = AdaptiveLearningService(store, LearningEngine(min_sample_size=30))
+            baseline = OutcomeObservation("campaign-1", "baseline", 1000, .55, recall_rate=.7, trust_rate=.8, is_baseline=True)
+            variant = OutcomeObservation("campaign-1", "variant-a", 1000, .75, recall_rate=.72, trust_rate=.81)
+            service.record_and_evaluate(baseline)
+            decisions = service.record_and_evaluate(variant)
+            self.assertEqual({x.variant_id:x.status for x in decisions}["variant-a"], "SCALE_CANDIDATE")
+            with self.assertRaises(PermissionError):
+                service.approve_successful_pattern("campaign-1", "variant-a", "seed-1", "Clear explanation",
+                    "A clearer explanation improves understanding", "learners", "reviewer")
+            seed = service.approve_successful_pattern("campaign-1", "variant-a", "seed-1", "Clear explanation",
+                "A clearer explanation improves understanding", "learners", "reviewer", human_approved=True)
+            self.assertEqual(len(store.approved_idea_seeds()), 1)
+            self.assertGreater(len(service.generate_from_approved_patterns()), 0)
 
     def test_ideas_only_expand_validated_seeds(self):
         seeds = [IdeaSeed("good", "Why clarity matters", "Clarity improves comprehension", "understand a decision", .9, provenance=("study-1",)),

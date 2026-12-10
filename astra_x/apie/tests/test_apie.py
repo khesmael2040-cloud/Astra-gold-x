@@ -1,0 +1,64 @@
+import unittest
+from astra_x.apie.ethics import EthicsGate, StrategyReview
+from astra_x.apie.ideas import IdeaGenerator
+from astra_x.apie.learning import LearningEngine
+from astra_x.apie.models import APIERequest, EvidenceItem, IdeaSeed, OutcomeObservation
+from astra_x.apie.registry import EngineDescriptor, EngineRegistry
+from astra_x.apie.runtime import APIEOrchestrator
+
+class FakeProvider:
+    provider_id = "fixture"
+    def search(self, query):
+        return [
+            EvidenceItem("e1", "source-a", "Public source A", "Audience asks about clarity", "audience", "2026-12-01", confidence=.9),
+            EvidenceItem("e2", "source-b", "Public source B", "Market demand is shifting", "market", "2026-12-02", confidence=.8),
+            EvidenceItem("e3", "source-c", "Competitor public page", "Competitor emphasizes education", "competitor", "2026-12-03", confidence=.85),
+        ]
+
+class APIETests(unittest.TestCase):
+    def test_registry_selects_by_capability_and_prevents_overwrite(self):
+        r = EngineRegistry()
+        r.register(EngineDescriptor("audience-v1", frozenset({"audience_analysis"}), lambda p: {"confidence": .8}))
+        self.assertEqual([x.engine_id for x in r.select(["audience_analysis"])], ["audience-v1"])
+        with self.assertRaises(ValueError):
+            r.register(EngineDescriptor("audience-v1", frozenset({"other"}), lambda p: {}))
+
+    def test_research_and_missing_adapter_coverage(self):
+        r = EngineRegistry()
+        r.register(EngineDescriptor("audience-v1", frozenset({"audience_analysis"}), lambda p: {"observed_facts": ["Reviewed"]}))
+        req = APIERequest("p1", "improve understanding", "topic", "new learners", "Egypt", competitors=("Brand A",))
+        report = APIEOrchestrator(r, [FakeProvider()]).run(req)
+        self.assertEqual(len(report.research_evidence), 3)
+        self.assertEqual(report.coverage["competitor_signals"], 1)
+        self.assertIn("market_analysis", report.missing_capabilities)
+        self.assertEqual(report.status, "PARTIAL_REVIEW")
+
+    def test_learning_holds_small_samples(self):
+        engine = LearningEngine(min_sample_size=30)
+        rows = [OutcomeObservation("c1", "baseline", 10, .6, is_baseline=True),
+                OutcomeObservation("c1", "variant", 10, .9)]
+        decisions = {x.variant_id: x for x in engine.evaluate(rows)}
+        self.assertEqual(decisions["variant"].status, "HOLD_INSUFFICIENT_SAMPLE")
+        self.assertTrue(decisions["variant"].human_approval_required)
+
+    def test_learning_marks_clear_comprehension_lift(self):
+        engine = LearningEngine(min_sample_size=30, min_lift=.03)
+        rows = [OutcomeObservation("c1", "baseline", 1000, .55, is_baseline=True),
+                OutcomeObservation("c1", "variant", 1000, .75)]
+        decisions = {x.variant_id: x for x in engine.evaluate(rows)}
+        self.assertEqual(decisions["variant"].status, "SCALE_CANDIDATE")
+
+    def test_ideas_only_expand_validated_seeds(self):
+        seeds = [IdeaSeed("good", "Why clarity matters", "Clarity improves comprehension", "understand a decision", .9, provenance=("study-1",)),
+                 IdeaSeed("weak", "Weak claim", "Unverified claim", "attention", .2)]
+        ideas = IdeaGenerator().generate(seeds, limit_per_seed=3)
+        self.assertEqual(len(ideas), 3)
+        self.assertTrue(all(x.derived_from == "good" for x in ideas))
+
+    def test_ethics_gate_blocks_coercion(self):
+        result = EthicsGate().review(StrategyReview(True, True, coercive_or_deceptive_tactics=True))
+        self.assertFalse(result.approved)
+        self.assertTrue(result.blockers)
+
+if __name__ == "__main__":
+    unittest.main()

@@ -56,6 +56,13 @@ class APIETests(unittest.TestCase):
         self.assertEqual(decisions["variant"].status, "HOLD_INSUFFICIENT_SAMPLE")
         self.assertTrue(decisions["variant"].human_approval_required)
 
+    def test_learning_requires_recall_and_trust_metrics(self):
+        engine = LearningEngine(min_sample_size=30)
+        rows = [OutcomeObservation("c1", "baseline", 1000, .55, is_baseline=True),
+                OutcomeObservation("c1", "variant", 1000, .75)]
+        decisions = {x.variant_id: x for x in engine.evaluate(rows)}
+        self.assertEqual(decisions["variant"].status, "HOLD_MISSING_GUARDRAILS")
+
     def test_learning_marks_clear_comprehension_lift(self):
         engine = LearningEngine(min_sample_size=30, min_lift=.03)
         rows = [OutcomeObservation("c1", "baseline", 1000, .55, recall_rate=.7, trust_rate=.8, is_baseline=True),
@@ -82,7 +89,7 @@ class APIETests(unittest.TestCase):
             with self.assertRaises(PermissionError):
                 service.approve_successful_pattern("campaign-1", "variant-a", "seed-1", "Clear explanation",
                     "A clearer explanation improves understanding", "learners", "reviewer")
-            seed = service.approve_successful_pattern("campaign-1", "variant-a", "seed-1", "Clear explanation",
+            service.approve_successful_pattern("campaign-1", "variant-a", "seed-1", "Clear explanation",
                 "A clearer explanation improves understanding", "learners", "reviewer", human_approved=True)
             self.assertEqual(len(store.approved_idea_seeds()), 1)
             self.assertGreater(len(service.generate_from_approved_patterns()), 0)
